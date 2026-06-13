@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Quiniela Mundial 2026</title>
+<style>
+  :root{
+    --bg:#1b1b1b; --panel:#414141; --panelSoft:#2c2c2c; --line:#555;
+    --light:#D9D9D9; --yellow:#F2CC0F; --red:#D93B58; --muted:#9a9a9a;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--light);
+    font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;}
+  .wrap{max-width:880px;margin:0 auto;padding:20px 16px 60px}
+  h1{margin:0;font-size:26px;font-weight:900;letter-spacing:-.5px}
+  .sub{margin:6px 0 0;color:var(--muted);font-size:14px}
+  .badge{font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px}
+  .tabs{display:flex;gap:6px;background:var(--panelSoft);padding:6px;border-radius:14px;margin:18px 0;flex-wrap:wrap}
+  .tab{flex:1 1 auto;min-width:90px;border:none;cursor:pointer;border-radius:10px;
+    padding:10px 8px;font-weight:800;font-size:14px;background:transparent;color:var(--light)}
+  .tab.active{background:var(--yellow);color:#1b1b1b}
+  .card{background:var(--panel);border-radius:16px;padding:16px;margin-bottom:14px;box-shadow:0 2px 10px rgba(0,0,0,.25)}
+  h2{font-size:18px;font-weight:800;color:var(--light);margin:0 0 6px}
+  h3{margin:0 0 10px;color:var(--yellow);font-size:16px}
+  .muted{color:var(--muted)}
+  .small{font-size:13px}
+  input{font-family:inherit}
+  .text-input{flex:1;min-width:200px;padding:12px 14px;border-radius:10px;border:1px solid var(--line);
+    background:var(--bg);color:var(--light);font-size:15px}
+  .btn{border:none;border-radius:10px;padding:10px 16px;font-weight:700;cursor:pointer;font-size:14px}
+  .btn-y{background:var(--yellow);color:#1b1b1b}
+  .btn-r{background:var(--red);color:#fff}
+  .btn-g{background:var(--panel);color:var(--light);border:1px solid var(--line)}
+  .row{display:flex;gap:8px;flex-wrap:wrap}
+  .match{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+  .team-l{text-align:right;font-weight:600}
+  .team-r{text-align:left;font-weight:600}
+  .score{width:44px;height:44px;text-align:center;font-size:18px;font-weight:800;border-radius:8px;
+    border:1px solid var(--line);background:var(--bg);color:var(--light)}
+  .colon{color:var(--muted)}
+  code{background:var(--bg);padding:1px 6px;border-radius:6px;color:var(--yellow);font-size:12px}
+  .stat{flex:1 1 120px;background:var(--panelSoft);border-radius:10px;padding:8px 12px}
+  .stat .l{font-size:11px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.3px}
+  .stat .v{font-size:18px;font-weight:900;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .lbrow{display:grid;grid-template-columns:40px 1fr auto;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;margin-bottom:6px;background:var(--panelSoft)}
+  .lbrow.lead{background:rgba(242,204,15,.12);border:1px solid var(--yellow)}
+  .prize{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)}
+  .notice{border-radius:10px;padding:10px 12px;font-size:12.5px;margin:10px 0}
+  .footer{text-align:center;color:var(--muted);font-size:11px;margin-top:24px}
+  a{color:var(--yellow)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div style="margin-bottom:18px">
+    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
+      <h1><span style="color:var(--yellow)">QUINIELA</span> <span>MUNDIAL</span> <span style="color:var(--red)">2026</span></h1>
+      <span id="conn-badge" class="badge"></span>
+    </div>
+    <p class="sub">Predice los marcadores de la fase de grupos y compite con tus amigos.</p>
+  </div>
+
+  <div class="tabs" id="tabs"></div>
+  <div id="content"><p class="muted">Cargando…</p></div>
+
+  <p class="footer">Marcador exacto = 3 pts · Acertar quién gana o el empate = 1 pt · Quiniela Mundial 2026</p>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+/* =============================================================================
+   ⚙️ CONFIGURACIÓN — pega aquí tus 3 valores y guarda el archivo
+   -----------------------------------------------------------------------------
+   1) SUPABASE_URL y SUPABASE_ANON_KEY los sacas en Supabase:
+        Settings (engranaje) → API → "Project URL" y "anon public".
+   2) ORGANIZER_PASSWORD: la clave que SOLO tú conocerás para publicar resultados.
+============================================================================= */
+const SUPABASE_URL = "https://obzkakuttnuxnyjkkujh.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_rH7wtmQ52SCSWyHRbR8bhw_WOpXKQBB";
+const ORGANIZER_PASSWORD = "MUNDIALDIVERSA"; // 👈 cámbiala
+
+/* ====== Cliente Supabase ====== */
+const configured =
+  SUPABASE_URL && SUPABASE_ANON_KEY &&
+  !SUPABASE_URL.includes("PEGA_AQUI") && !SUPABASE_ANON_KEY.includes("PEGA_AQUI");
+const sb = configured ? supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+
+/* ====== Calendario real (sorteo 5-dic-2025) — 12 grupos, 6 partidos c/u ====== */
+const SEED_GROUPS = {
+  A:["México","Sudáfrica","Corea del Sur","Chequia"],
+  B:["Canadá","Bosnia y Herzegovina","Catar","Suiza"],
+  C:["Brasil","Marruecos","Haití","Escocia"],
+  D:["Estados Unidos","Paraguay","Australia","Turquía"],
+  E:["Alemania","Curazao","Costa de Marfil","Ecuador"],
+  F:["Países Bajos","Japón","Suecia","Túnez"],
+  G:["Bélgica","Egipto","Irán","Nueva Zelanda"],
+  H:["España","Cabo Verde","Arabia Saudita","Uruguay"],
+  I:["Francia","Senegal","Irak","Noruega"],
+  J:["Argentina","Argelia","Austria","Jordania"],
+  K:["Portugal","RD Congo","Uzbekistán","Colombia"],
+  L:["Inglaterra","Croacia","Ghana","Panamá"],
+};
+function buildFixtures(){
+  const out=[];
+  Object.keys(SEED_GROUPS).forEach(g=>{
+    const t=SEED_GROUPS[g];
+    const pairs=[[t[0],t[1]],[t[2],t[3]],[t[0],t[2]],[t[3],t[1]],[t[3],t[0]],[t[1],t[2]]];
+    pairs.forEach((p,i)=>out.push({id:`${g}-${i+1}`,group:g,home:p[0],away:p[1]}));
+  });
+  return out;
+}
+const FIXTURES = buildFixtures();
+const GROUPS = (()=>{ const g={}; FIXTURES.forEach(m=>{(g[m.group]=g[m.group]||[]).push(m)});
+  return Object.keys(g).sort().map(k=>({group:k,matches:g[k]})); })();
+
+/* ====== Estado ====== */
+const state = {
+  tab:"jugar",
+  name:"",
+  predictions:{},   // {matchId:{home,away}}
+  results:{},        // {matchId:{home,away}}
+  players:[],        // [{name,predictions}]
+  draft:{},          // borrador del organizador
+  authed:false,
+};
+
+/* ====== Utilidades ====== */
+function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+function pointsFor(pred,res){
+  if(!pred||!res) return 0;
+  const ph=parseInt(pred.home,10),pa=parseInt(pred.away,10),rh=parseInt(res.home,10),ra=parseInt(res.away,10);
+  if([ph,pa,rh,ra].some(n=>Number.isNaN(n))) return 0;
+  if(ph===rh&&pa===ra) return 3;
+  if(Math.sign(ph-pa)===Math.sign(rh-ra)) return 1;
+  return 0;
+}
+function leaderboard(){
+  const rows=state.players.map(pl=>{
+    const preds=pl.predictions||{};
+    let pts=0,exactos=0,aciertos=0;
+    Object.keys(state.results).forEach(mid=>{
+      const p=pointsFor(preds[mid],state.results[mid]);
+      if(p===3) exactos++; else if(p===1) aciertos++;
+      pts+=p;
+    });
+    return {name:pl.name,pts,exactos,aciertos};
+  });
+  rows.sort((a,b)=>b.pts-a.pts||b.exactos-a.exactos||a.name.localeCompare(b.name));
+  return rows;
+}
+
+/* ====== Datos (Supabase) ====== */
+async function loadData(){
+  if(!sb) return;
+  try{
+    const [{data:players},{data:cfg}] = await Promise.all([
+      sb.from("players").select("name,predictions"),
+      sb.from("config").select("value").eq("key","results").maybeSingle(),
+    ]);
+    state.players = players || [];
+    state.results = (cfg && cfg.value) || {};
+  }catch(e){ console.error(e); }
+}
+async function savePredictions(){
+  if(!sb||!state.name) return false;
+  const { error } = await sb.from("players").upsert({
+    name: state.name, predictions: state.predictions, updated_at: new Date().toISOString()
+  });
+  if(error){ console.error(error); alert("No se pudo guardar: "+error.message); return false; }
+  await loadData();
+  return true;
+}
+async function publishResults(){
+  if(!sb) return false;
+  const clean={};
+  Object.keys(state.draft).forEach(id=>{
+    const r=state.draft[id], h=parseInt(r?.home,10), a=parseInt(r?.away,10);
+    if(!Number.isNaN(h)&&!Number.isNaN(a)) clean[id]={home:h,away:a};
+  });
+  const { error } = await sb.from("config").upsert({
+    key:"results", value:clean, updated_at:new Date().toISOString()
+  });
+  if(error){ console.error(error); alert("No se pudo publicar: "+error.message); return false; }
+  state.results=clean;
+  await loadData();
+  return Object.keys(clean).length;
+}
+async function loadMyPredictions(name){
+  if(!sb) return {};
+  const { data } = await sb.from("players").select("predictions").eq("name",name).maybeSingle();
+  return (data && data.predictions) || {};
+}
+
+/* ====== Render ====== */
+const TABS=[{id:"jugar",l:"Jugar"},{id:"tabla",l:"Tabla"},{id:"premios",l:"🏆 Premios"},{id:"resultados",l:"Resultados"}];
+function renderTabs(){
+  document.getElementById("tabs").innerHTML = TABS.map(t=>
+    `<button class="tab ${state.tab===t.id?"active":""}" data-tab="${t.id}">${t.l}</button>`).join("");
+  document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{state.tab=b.dataset.tab;render();});
+}
+function renderBadge(){
+  const el=document.getElementById("conn-badge");
+  if(configured){ el.textContent="● Conectado"; el.style.color="var(--yellow)";
+    el.style.background="rgba(242,204,15,.15)"; el.style.border="1px solid var(--yellow)"; }
+  else{ el.textContent="● Sin configurar"; el.style.color="var(--red)";
+    el.style.background="rgba(217,59,88,.15)"; el.style.border="1px solid var(--red)"; }
+}
+
+function matchInputs(m, store){
+  const p = store[m.id] || {};
+  return `<div class="match">
+    <span class="team-l">${esc(m.home)}</span>
+    <div style="display:flex;align-items:center;gap:6px">
+      <input class="score" inputmode="numeric" data-mid="${m.id}" data-side="home" value="${esc(p.home??"")}">
+      <span class="colon">:</span>
+      <input class="score" inputmode="numeric" data-mid="${m.id}" data-side="away" value="${esc(p.away??"")}">
+    </div>
+    <span class="team-r">${esc(m.away)}</span>
+  </div>`;
+}
+function bindScoreInputs(store){
+  document.querySelectorAll(".score").forEach(inp=>{
+    inp.oninput=()=>{
+      const v=inp.value.replace(/[^0-9]/g,"").slice(0,2); inp.value=v;
+      const id=inp.dataset.mid, side=inp.dataset.side;
+      store[id]=store[id]||{}; store[id][side]=v;
+    };
+  });
+}
+
+function viewJugar(){
+  if(!configured) return needsConfig();
+  if(!state.name){
+    return `<div class="card">
+      <h2>Entra a jugar</h2>
+      <p class="muted" style="margin-top:0">Escribe tu nombre. Tus predicciones se guardan a tu nombre y son visibles para todos en la tabla.</p>
+      <div class="row">
+        <input id="name-input" class="text-input" placeholder="Tu nombre">
+        <button class="btn btn-y" id="enter-btn">Entrar</button>
+      </div>
+      <p class="muted small" style="margin-bottom:0">⚠️ Aviso: tus predicciones serán <b style="color:var(--light)">visibles para los demás</b> una vez las guardes.</p>
+    </div>`;
+  }
+  return `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap">
+      <span class="muted small">Jugando como <b style="color:var(--light)">${esc(state.name)}</b> · ${FIXTURES.length} partidos</span>
+      <button class="btn btn-y" id="save-top">Guardar mis predicciones</button>
+    </div>
+    ${GROUPS.map(g=>`<div class="card"><h3>Grupo ${g.group}</h3>${g.matches.map(m=>matchInputs(m,state.predictions)).join("")}</div>`).join("")}
+    <div style="text-align:center"><button class="btn btn-y" id="save-bottom">Guardar mis predicciones</button></div>
+  `;
+}
+
+function viewTabla(){
+  if(!configured) return needsConfig();
+  const rows=leaderboard();
+  const published=Object.keys(state.results).length;
+  const lead=rows[0]?rows[0].name:"—";
+  let body;
+  if(rows.length===0){
+    body=`<div class="muted small">
+      <p style="margin-bottom:6px">Todavía no aparece ningún jugador.</p>
+      <ul style="margin:0;padding-left:18px;line-height:1.5">
+        <li>Comparte el enlace público de la página con tus amigos.</li>
+        <li>Cada uno entra en <b>Jugar</b>, pone su nombre y guarda. Aquí aparecerán automáticamente.</li>
+      </ul></div>`;
+  }else{
+    body=rows.map((r,i)=>`<div class="lbrow ${i===0?"lead":""}">
+      <span style="font-weight:900;font-size:18px;color:${i===0?"var(--yellow)":"var(--muted)"}">${i+1}</span>
+      <div><div style="font-weight:800">${esc(r.name)}${i===0?" 👑":""}</div>
+        <div class="muted" style="font-size:12px">${r.exactos} exactos · ${r.aciertos} resultados</div></div>
+      <span style="font-weight:900;font-size:20px;color:var(--yellow)">${r.pts}</span>
+    </div>`).join("");
+  }
+  return `<div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <h2 style="margin:0">Tabla de posiciones</h2>
+      <button class="btn btn-g" id="refresh-tabla">↻ Actualizar</button>
+    </div>
+    <div class="row" style="margin:10px 0 6px">
+      <div class="stat"><div class="l">Participantes</div><div class="v" style="color:var(--yellow)">${rows.length}</div></div>
+      <div class="stat"><div class="l">Resultados publicados</div><div class="v" style="color:var(--light)">${published} / ${FIXTURES.length}</div></div>
+      <div class="stat"><div class="l">Líder</div><div class="v" style="color:var(--red)">${esc(lead)}</div></div>
+    </div>
+    <p class="muted small">${published===0
+      ? "Aún no hay resultados publicados. Los puntos aparecerán cuando el organizador publique marcadores."
+      : `Calculado sobre ${published} resultado(s). Exacto = 3 pts · acertar quién gana/empata = 1 pt.`}</p>
+    ${body}
+  </div>`;
+}
+
+function viewPremios(){
+  if(!configured) return needsConfig();
+  const rows=leaderboard();
+  const has=Object.keys(state.results).length>0 && rows.length>0;
+  const champ=has?rows[0]:null;
+  const loser=has&&rows.length>1?rows[rows.length-1]:null;
+  const perks=[
+    ["🏆","Trofeo físico","El campeón se queda con un trofeo físico de la quiniela. Tuyo para presumir todo el año."],
+    ["🍽️","Elige el restaurante de la final","El campeón escoge el restaurante donde todos ven la final… y los demás pagan la cuenta."],
+    ["📸","Controla la foto del colero","El campeón elige la foto de perfil que el último lugar tendrá que usar en el grupo durante una semana."],
+  ];
+  const pen=[
+    ["🍕","Paga la pizza de cada jornada","El último lugar paga la pizza de cada jornada de la fase de eliminatorias. Sin excusas."],
+    ["👕","Camiseta del rival","El perdedor usa durante la final la camiseta del equipo rival de su equipo. Doloroso pero justo."],
+    ["📸","Foto de perfil intervenida","Cambia su foto de perfil del grupo por la que elija el campeón, y la mantiene una semana completa."],
+  ];
+  const prizeRows=(arr,accent)=>arr.map(p=>`<div class="prize">
+      <span style="font-size:24px;line-height:1">${p[0]}</span>
+      <div><div style="font-weight:800;color:${accent}">${p[1]}</div>
+      <div style="font-size:13.5px;color:var(--light)">${p[2]}</div></div></div>`).join("");
+  return `<div class="card">
+      <h2 style="margin-top:0">🏆 Premios y castigos</h2>
+      <p class="muted" style="margin-top:0;font-size:14px">La gloria y la vergüenza, repartidas.${rows.length?` · ${rows.length} participante(s)`:""}</p>
+      ${has?`<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px">
+        <div style="background:rgba(242,204,15,.12);border:1px solid var(--yellow);border-radius:12px;padding:12px 14px">
+          <div class="muted" style="font-size:12px;font-weight:700">👑 CAMPEÓN ACTUAL</div>
+          <div style="font-size:20px;font-weight:900;color:var(--yellow)">${esc(champ.name)}</div>
+          <div class="muted" style="font-size:12px">${champ.pts} pts</div></div>
+        <div style="background:rgba(217,59,88,.12);border:1px solid var(--red);border-radius:12px;padding:12px 14px">
+          <div class="muted" style="font-size:12px;font-weight:700">💀 COLERO ACTUAL</div>
+          <div style="font-size:20px;font-weight:900;color:var(--red)">${loser?esc(loser.name):"—"}</div>
+          <div class="muted" style="font-size:12px">${loser?loser.pts+" pts":"faltan jugadores"}</div></div>
+        </div>`
+      :`<p class="muted small">Aún no hay resultados publicados. Cuando empiecen a contar los puntos verás aquí al campeón y al colero (provisional).</p>`}
+    </div>
+    <div class="card"><h3 style="color:var(--yellow)">👑 Lo que gana el campeón</h3>${prizeRows(perks,"var(--yellow)")}</div>
+    <div class="card"><h3 style="color:var(--red)">💀 Lo que paga el último lugar</h3>${prizeRows(pen,"var(--red)")}</div>
+    <div style="text-align:center"><button class="btn btn-g" id="refresh-premios">↻ Actualizar posiciones</button></div>`;
+}
+
+function viewResultados(){
+  if(!configured) return needsConfig();
+  if(!state.authed){
+    return `<div class="card">
+      <h2>Panel del organizador</h2>
+      <p class="muted" style="margin-top:0">Solo el organizador puede publicar resultados. Introduce la clave.</p>
+      <div class="row">
+        <input id="pass-input" type="password" class="text-input" placeholder="Clave de organizador">
+        <button class="btn btn-y" id="auth-btn">Entrar</button>
+      </div>
+      <p id="auth-err" class="small" style="color:var(--red);display:none">Clave incorrecta.</p>
+    </div>`;
+  }
+  return `<div class="card">
+      <h2 style="margin-top:0">Panel del organizador</h2>
+      <div class="row">
+        <button class="btn btn-y" id="publish-btn">🚀 Publicar y recalcular</button>
+        <button class="btn btn-g" id="reload-btn">↻ Recargar resultados</button>
+      </div>
+      <p id="publish-msg" class="small" style="color:var(--yellow)"></p>
+      <p class="muted small">Escribe los marcadores finales de los partidos jugados y pulsa “Publicar”. Los puntos de todos se recalculan al instante.</p>
+    </div>
+    ${GROUPS.map(g=>`<div class="card"><h3>Grupo ${g.group}</h3>${g.matches.map(m=>matchInputs(m,state.draft)).join("")}</div>`).join("")}`;
+}
+
+function needsConfig(){
+  return `<div class="card">
+    <h2>Falta conectar la base de datos</h2>
+    <p class="muted">Abre el archivo <code>index.html</code> y pega tu <code>SUPABASE_URL</code> y tu <code>SUPABASE_ANON_KEY</code> en la sección de configuración (arriba del todo del script). Luego vuelve a subir el archivo.</p>
+  </div>`;
+}
+
+function render(){
+  renderTabs(); renderBadge();
+  const c=document.getElementById("content");
+  if(state.tab==="jugar") c.innerHTML=viewJugar();
+  else if(state.tab==="tabla") c.innerHTML=viewTabla();
+  else if(state.tab==="premios") c.innerHTML=viewPremios();
+  else if(state.tab==="resultados") c.innerHTML=viewResultados();
+  bindEvents();
+}
+
+function bindEvents(){
+  // Jugar
+  const ni=document.getElementById("name-input");
+  if(ni){
+    const go=async()=>{ const n=ni.value.trim(); if(!n) return;
+      state.name=n; state.predictions=await loadMyPredictions(n); render(); };
+    document.getElementById("enter-btn").onclick=go;
+    ni.onkeydown=e=>{ if(e.key==="Enter") go(); };
+  }
+  const doSave=async(btn)=>{
+    btn.disabled=true; const old=btn.textContent; btn.textContent="Guardando…";
+    const ok=await savePredictions();
+    btn.textContent= ok?"✅ Guardado":old; btn.disabled=false;
+    setTimeout(()=>{ if(btn) btn.textContent=old; },2500);
+  };
+  ["save-top","save-bottom"].forEach(id=>{ const b=document.getElementById(id); if(b) b.onclick=()=>doSave(b); });
+  if(state.name && state.tab==="jugar") bindScoreInputs(state.predictions);
+
+  // Tabla / Premios
+  const rt=document.getElementById("refresh-tabla");
+  if(rt) rt.onclick=async()=>{ await loadData(); render(); };
+  const rp=document.getElementById("refresh-premios");
+  if(rp) rp.onclick=async()=>{ await loadData(); render(); };
+
+  // Resultados
+  const pi=document.getElementById("pass-input");
+  if(pi){
+    const auth=()=>{ if(pi.value===ORGANIZER_PASSWORD){ state.authed=true; state.draft={...state.results}; render(); }
+      else { const e=document.getElementById("auth-err"); if(e) e.style.display="block"; } };
+    document.getElementById("auth-btn").onclick=auth;
+    pi.onkeydown=e=>{ if(e.key==="Enter") auth(); };
+  }
+  if(state.authed && state.tab==="resultados") bindScoreInputs(state.draft);
+  const pub=document.getElementById("publish-btn");
+  if(pub) pub.onclick=async()=>{ pub.disabled=true;
+    const n=await publishResults();
+    const msg=document.getElementById("publish-msg");
+    if(n!==false && msg) msg.textContent=`✅ Publicado: ${n} resultado(s). Puntos recalculados.`;
+    pub.disabled=false; };
+  const rl=document.getElementById("reload-btn");
+  if(rl) rl.onclick=async()=>{ await loadData(); state.draft={...state.results,...state.draft}; render(); };
+}
+
+/* ====== Autorefresco suave (solo en Tabla/Premios) ====== */
+setInterval(async()=>{
+  if(state.tab==="tabla"||state.tab==="premios"){ await loadData(); render(); }
+},20000);
+
+/* ====== Inicio ====== */
+(async()=>{
+  if(configured) await loadData();
+  render();
+})();
+</script>
+</body>
+</html>

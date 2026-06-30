@@ -114,6 +114,38 @@ const FIXTURES = buildFixtures();
 const GROUPS = (()=>{ const g={}; FIXTURES.forEach(m=>{(g[m.group]=g[m.group]||[]).push(m)});
   return Object.keys(g).sort().map(k=>({group:k,matches:g[k]})); })();
 
+/* ====== Fase de eliminación (los equipos los define el organizador) ====== */
+const KO_ROUNDS = [
+  {key:"R32", name:"16avos de final",  count:16},
+  {key:"R16", name:"Octavos de final", count:8},
+  {key:"QF",  name:"Cuartos de final", count:4},
+  {key:"SF",  name:"Semifinales",      count:2},
+  {key:"TP",  name:"Tercer lugar",     count:1},
+  {key:"FN",  name:"Final",            count:1},
+];
+function buildKnockoutSkeleton(){
+  const out=[];
+  KO_ROUNDS.forEach(r=>{
+    for(let i=1;i<=r.count;i++){
+      out.push({id:`${r.key}-${i}`, roundKey:r.key, round:r.name, n:i, home:"", away:""});
+    }
+  });
+  return out; // 32 partidos
+}
+const KO_SKELETON = buildKnockoutSkeleton();
+const KO_COUNT = KO_SKELETON.length;                 // 32
+const TOTAL_MATCHES = FIXTURES.length + KO_COUNT;    // 72 + 32 = 104
+// Mezcla los equipos guardados por el organizador sobre el esqueleto fijo.
+function mergeKnockout(saved){
+  const map={};
+  if(Array.isArray(saved)) saved.forEach(m=>{ if(m&&m.id) map[m.id]=m; });
+  return KO_SKELETON.map(s=>{ const sv=map[s.id]||{}; return {...s, home:sv.home||"", away:sv.away||""}; });
+}
+// Agrupa una lista de partidos de eliminación por ronda, en orden.
+function koByRound(list){
+  return KO_ROUNDS.map(r=>({key:r.key, name:r.name, matches:list.filter(m=>m.roundKey===r.key)}));
+}
+
 /* ====== Estado ====== */
 const state = {
   tab:"jugar",
@@ -121,7 +153,9 @@ const state = {
   predictions:{},   // {matchId:{home,away}}
   results:{},        // {matchId:{home,away}}
   players:[],        // [{name,predictions}]
-  draft:{},          // borrador del organizador
+  knockout:mergeKnockout(null), // partidos de eliminación con sus equipos actuales
+  draft:{},          // borrador de marcadores (organizador)
+  koDraft:{},        // borrador de equipos de eliminación (organizador)
   authed:false,
 };
 
@@ -156,10 +190,12 @@ async function loadData(){
   try{
     const [{data:players},{data:cfg}] = await Promise.all([
       sb.from("players").select("name,predictions"),
-      sb.from("config").select("value").eq("key","results").maybeSingle(),
+      sb.from("config").select("key,value"),
     ]);
     state.players = players || [];
-    state.results = (cfg && cfg.value) || {};
+    const map={}; (cfg||[]).forEach(r=>{ map[r.key]=r.value; });
+    state.results  = map.results  || {};
+    state.knockout = mergeKnockout(map.knockout || null);
   }catch(e){ console.error(e); }
 }
 async function savePredictions(){
@@ -168,6 +204,22 @@ async function savePredictions(){
     name: state.name, predictions: state.predictions, updated_at: new Date().toISOString()
   });
   if(error){ console.error(error); alert("No se pudo guardar: "+error.message); return false; }
+  await loadData();
+  return true;
+}
+async function saveKnockout(){
+  if(!sb) return false;
+  // Construye el arreglo de eliminación a partir del borrador de equipos.
+  const arr = KO_SKELETON.map(s=>{
+    const d = state.koDraft[s.id] || {};
+    return { id:s.id, roundKey:s.roundKey, round:s.round, n:s.n,
+             home:(d.home||"").trim(), away:(d.away||"").trim() };
+  });
+  const { error } = await sb.from("config").upsert({
+    key:"knockout", value:arr, updated_at:new Date().toISOString()
+  });
+  if(error){ console.error(error); alert("No se pudieron guardar los equipos: "+error.message); return false; }
+  state.knockout = mergeKnockout(arr);
   await loadData();
   return true;
 }
@@ -228,6 +280,52 @@ function bindScoreInputs(store){
     };
   });
 }
+// Inputs de texto para los nombres de equipo (solo organizador)
+function bindKoTeamInputs(store){
+  document.querySelectorAll(".ko-team").forEach(inp=>{
+    inp.oninput=()=>{
+      const id=inp.dataset.mid, side=inp.dataset.side;
+      store[id]=store[id]||{}; store[id][side]=inp.value;
+    };
+  });
+}
+// Un partido de eliminación en la pestaña JUGAR (bloqueado si no hay equipos)
+function koPlayRow(m){
+  const ready = m.home && m.away;
+  if(ready) return matchInputs(m, state.predictions);
+  return `<div class="match" style="opacity:.5">
+    <span class="team-l">Por definir</span>
+    <span class="muted" style="text-align:center;font-size:12px">⏳ aún no</span>
+    <span class="team-r">Por definir</span>
+  </div>`;
+}
+// La sección completa de eliminación en JUGAR
+function koPlaySection(){
+  const rounds=koByRound(state.knockout);
+  return `<div style="margin:18px 0 8px"><h2 style="border-top:1px solid var(--line);padding-top:16px">Fase de eliminación</h2>
+    <p class="muted small" style="margin-top:0">Los equipos aparecen aquí a medida que el organizador define cada ronda. Predice el marcador cuando estén disponibles.</p></div>
+    ${rounds.map(r=>`<div class="card"><h3>${r.name}</h3>${
+      r.matches.map(m=>`<div class="muted" style="font-size:11px;font-weight:700;margin-top:8px">Partido ${m.n}</div>${koPlayRow(m)}`).join("")
+    }</div>`).join("")}`;
+}
+// Un partido de eliminación en la pestaña RESULTADOS (editar equipos + marcador)
+function koEditRow(m){
+  const t=state.koDraft[m.id]||{}; const s=state.draft[m.id]||{};
+  return `<div style="padding:10px 0;border-bottom:1px solid var(--line)">
+    <div class="muted" style="font-size:11px;font-weight:700;margin-bottom:6px">Partido ${m.n}</div>
+    <input class="text-input ko-team" data-mid="${m.id}" data-side="home" placeholder="Equipo local" value="${esc(t.home??"")}" style="margin-bottom:6px">
+    <div class="row" style="justify-content:center;align-items:center;gap:6px;margin:4px 0">
+      <input class="score" inputmode="numeric" data-mid="${m.id}" data-side="home" value="${esc(s.home??"")}">
+      <span class="colon">:</span>
+      <input class="score" inputmode="numeric" data-mid="${m.id}" data-side="away" value="${esc(s.away??"")}">
+    </div>
+    <input class="text-input ko-team" data-mid="${m.id}" data-side="away" placeholder="Equipo visitante" value="${esc(t.away??"")}">
+  </div>`;
+}
+function koEditSection(){
+  const rounds=koByRound(state.knockout);
+  return rounds.map(r=>`<div class="card"><h3>${r.name}</h3>${r.matches.map(koEditRow).join("")}</div>`).join("");
+}
 
 function viewJugar(){
   if(!configured) return needsConfig();
@@ -244,10 +342,11 @@ function viewJugar(){
   }
   return `
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap">
-      <span class="muted small">Jugando como <b style="color:var(--light)">${esc(state.name)}</b> · ${FIXTURES.length} partidos</span>
+      <span class="muted small">Jugando como <b style="color:var(--light)">${esc(state.name)}</b> · fase de grupos + eliminación</span>
       <button class="btn btn-y" id="save-top">Guardar mis predicciones</button>
     </div>
     ${GROUPS.map(g=>`<div class="card"><h3>Grupo ${g.group}</h3>${g.matches.map(m=>matchInputs(m,state.predictions)).join("")}</div>`).join("")}
+    ${koPlaySection()}
     <div style="text-align:center"><button class="btn btn-y" id="save-bottom">Guardar mis predicciones</button></div>
   `;
 }
@@ -280,7 +379,7 @@ function viewTabla(){
     </div>
     <div class="row" style="margin:10px 0 6px">
       <div class="stat"><div class="l">Participantes</div><div class="v" style="color:var(--yellow)">${rows.length}</div></div>
-      <div class="stat"><div class="l">Resultados publicados</div><div class="v" style="color:var(--light)">${published} / ${FIXTURES.length}</div></div>
+      <div class="stat"><div class="l">Resultados publicados</div><div class="v" style="color:var(--light)">${published} / ${TOTAL_MATCHES}</div></div>
       <div class="stat"><div class="l">Líder</div><div class="v" style="color:var(--red)">${esc(lead)}</div></div>
     </div>
     <p class="muted small">${published===0
@@ -346,13 +445,24 @@ function viewResultados(){
   return `<div class="card">
       <h2 style="margin-top:0">Panel del organizador</h2>
       <div class="row">
-        <button class="btn btn-y" id="publish-btn">🚀 Publicar y recalcular</button>
-        <button class="btn btn-g" id="reload-btn">↻ Recargar resultados</button>
+        <button class="btn btn-g" id="save-ko-btn">💾 Guardar equipos de eliminación</button>
+        <button class="btn btn-y" id="publish-btn">🚀 Publicar marcadores</button>
+        <button class="btn btn-g" id="reload-btn">↻ Recargar</button>
       </div>
       <p id="publish-msg" class="small" style="color:var(--yellow)"></p>
-      <p class="muted small">Escribe los marcadores finales de los partidos jugados y pulsa “Publicar”. Los puntos de todos se recalculan al instante.</p>
+      <p class="muted small" style="margin-bottom:0">
+        <b>Grupos:</b> escribe los marcadores y pulsa “Publicar marcadores”.<br>
+        <b>Eliminación:</b> cuando termine cada ronda, escribe los <b>equipos</b> de la siguiente (16avos, octavos, etc.) y pulsa
+        “Guardar equipos” para que todos puedan predecir; luego, ya jugados, pones el marcador y “Publicar marcadores”.
+      </p>
     </div>
-    ${GROUPS.map(g=>`<div class="card"><h3>Grupo ${g.group}</h3>${g.matches.map(m=>matchInputs(m,state.draft)).join("")}</div>`).join("")}`;
+    <div class="card"><h2 style="margin-top:0">Fase de grupos</h2>
+      ${GROUPS.map(g=>`<div style="margin-top:6px"><h3>Grupo ${g.group}</h3>${g.matches.map(m=>matchInputs(m,state.draft)).join("")}</div>`).join("")}
+    </div>
+    <div class="card"><h2 style="margin-top:0">Fase de eliminación</h2>
+      <p class="muted small" style="margin-top:0">Escribe los nombres de los equipos de cada llave. Déjalos en blanco mientras no se conozcan.</p>
+    </div>
+    ${koEditSection()}`;
 }
 
 function needsConfig(){
@@ -399,20 +509,34 @@ function bindEvents(){
   // Resultados
   const pi=document.getElementById("pass-input");
   if(pi){
-    const auth=()=>{ if(pi.value===ORGANIZER_PASSWORD){ state.authed=true; state.draft={...state.results}; render(); }
-      else { const e=document.getElementById("auth-err"); if(e) e.style.display="block"; } };
+    const auth=()=>{ if(pi.value===ORGANIZER_PASSWORD){
+        state.authed=true;
+        state.draft={...state.results};
+        state.koDraft={}; state.knockout.forEach(m=>{ state.koDraft[m.id]={home:m.home,away:m.away}; });
+        render();
+      } else { const e=document.getElementById("auth-err"); if(e) e.style.display="block"; } };
     document.getElementById("auth-btn").onclick=auth;
     pi.onkeydown=e=>{ if(e.key==="Enter") auth(); };
   }
-  if(state.authed && state.tab==="resultados") bindScoreInputs(state.draft);
+  if(state.authed && state.tab==="resultados"){ bindScoreInputs(state.draft); bindKoTeamInputs(state.koDraft); }
   const pub=document.getElementById("publish-btn");
   if(pub) pub.onclick=async()=>{ pub.disabled=true;
     const n=await publishResults();
     const msg=document.getElementById("publish-msg");
-    if(n!==false && msg) msg.textContent=`✅ Publicado: ${n} resultado(s). Puntos recalculados.`;
+    if(n!==false && msg) msg.textContent=`✅ Publicado: ${n} marcador(es). Puntos recalculados.`;
     pub.disabled=false; };
+  const sko=document.getElementById("save-ko-btn");
+  if(sko) sko.onclick=async()=>{ sko.disabled=true;
+    const ok=await saveKnockout();
+    const msg=document.getElementById("publish-msg");
+    if(ok && msg) msg.textContent="✅ Equipos de eliminación guardados. Ya pueden predecir esas llaves.";
+    sko.disabled=false;
+    if(ok) render(); };
   const rl=document.getElementById("reload-btn");
-  if(rl) rl.onclick=async()=>{ await loadData(); state.draft={...state.results,...state.draft}; render(); };
+  if(rl) rl.onclick=async()=>{ await loadData();
+    state.draft={...state.results,...state.draft};
+    state.knockout.forEach(m=>{ if(!state.koDraft[m.id]) state.koDraft[m.id]={home:m.home,away:m.away}; });
+    render(); };
 }
 
 /* ====== Autorefresco suave (solo en Tabla/Premios) ====== */
